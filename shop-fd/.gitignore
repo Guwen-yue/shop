@@ -1,0 +1,39 @@
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# dependencies
+node_modules/
+
+# build output
+/dist/
+
+# local env files
+.env
+.env.local
+.env.*.local
+
+# log files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# package manager files
+# This project already has yarn.lock; avoid committing a second lockfile.
+package-lock.json
+
+# cache / test output
+.cache/
+.eslintcache
+coverage/
+
+# editor directories and files
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
