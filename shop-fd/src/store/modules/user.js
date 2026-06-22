@@ -1,9 +1,10 @@
-import { getInfo, setInfo } from "@/utils/storage";
+import { getInfoSync, setInfo, removeInfo } from "@/utils/storage";
+
 export default {
   namespaced: true,
   state() {
     return {
-      userInfo: getInfo(),
+      userInfo: getInfoSync(),
     };
   },
   mutations: {
@@ -11,7 +12,15 @@ export default {
       state.userInfo = obj;
       setInfo(obj);
     },
+    clearUserInfo(state) {
+      state.userInfo = { token: "", userId: "" };
+      removeInfo();
+    },
   },
-  actions: {},
+  actions: {
+    logout({ commit }) {
+      commit("clearUserInfo");
+    },
+  },
   getters: {},
 };

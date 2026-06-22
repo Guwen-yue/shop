@@ -167,6 +167,10 @@ export default {
     goodsId() {
       return this.$route.params.id;
     },
+    currentSkuId() {
+      const firstSku = this.detail.skuList && this.detail.skuList[0];
+      return firstSku ? firstSku.goods_sku_id : "";
+    },
   },
   created() {
     this.getDetail();
@@ -206,7 +210,7 @@ export default {
       const { data } = await addCart(
         this.goodsId,
         this.addCount,
-        this.detail.skuList[0].goods_sku_id,
+        this.currentSkuId,
       );
       this.cartTotal = data.cartTotal;
       this.$toast("加入购物车成功");
@@ -221,7 +225,7 @@ export default {
         query: {
           mode: "buyNow",
           goodsId: this.goodsId,
-          goodsSkuId: this.detail.skuList[0].goods_sku_id,
+          goodsSkuId: this.currentSkuId,
           goodsNum: this.addCount,
         },
       });

@@ -7,6 +7,8 @@
       show-action
       placeholder="请输入搜索关键词"
       clearable
+      autofocus
+      @search="goSearch"
     >
       <template #action>
         <div @click="goSearch(search)">搜索</div>
@@ -34,39 +36,92 @@
 </template>
 
 <script>
-import { getHistoryList, setHistoryList } from "@/utils/storage";
+import { getHistoryListSync, setHistoryList } from "@/utils/storage";
+import { getSearchHistory, addSearchHistory, clearSearchHistory } from "@/api/search";
+import { Toast } from "vant";
 export default {
   name: "SearchIndex",
   data() {
     return {
-      search: "", // 输入框的内容
-      history: getHistoryList(), // 历史记录
+      search: "",
+      history: getHistoryListSync(),
     };
   },
+  created() {
+    this.loadHistory();
+  },
   methods: {
-    //历史排序
-    sortHistory(key) {
+    // 加载搜索历史
+    async loadHistory() {
+      const token = this.$store.getters.token;
+      if (token) {
+        try {
+          const { data } = await getSearchHistory();
+          this.history = data.map((item) => item.keyword);
+          // 同步到本地存储
+          setHistoryList(this.history);
+        } catch (err) {
+          console.error("加载搜索历史失败:", err);
+        }
+      }
+    },
+    // 保存搜索历史
+    async saveHistory(key) {
+      const token = this.$store.getters.token;
+      if (token) {
+        try {
+          await addSearchHistory(key);
+          // 重新加载历史列表
+          await this.loadHistory();
+        } catch (err) {
+          console.error("保存搜索历史失败:", err);
+          // 降级到本地存储
+          this.sortHistoryLocal(key);
+        }
+      } else {
+        // 未登录，使用本地存储
+        this.sortHistoryLocal(key);
+      }
+    },
+    // 本地存储历史（降级方案）
+    sortHistoryLocal(key) {
+      key = key.trim();
+      if (!key) return;
       const index = this.history.indexOf(key);
       if (index !== -1) {
-        // 存在相同的项，将原有关键字移除
-        // splice(从哪开始, 删除几个, 项1, 项2)
         this.history.splice(index, 1);
       }
       this.history.unshift(key);
+      this.history = this.history.slice(0, 10);
       setHistoryList(this.history);
     },
-    // 搜索历史跳转
     goHistory(key) {
-      this.sortHistory(key);
-      this.$router.push(`/searchlist?search=${key}`);
+      this.$router.push({
+        path: "/searchlist",
+        query: { search: key },
+      });
     },
-    // 搜索
     goSearch(key) {
-      this.sortHistory(key);
-      // 跳转到搜索列表页
-      this.$router.push(`/searchlist?search=${key}`);
+      key = (key || "").trim();
+      if (!key) {
+        Toast("请输入搜索关键词");
+        return;
+      }
+      this.saveHistory(key);
+      this.$router.push({
+        path: "/searchlist",
+        query: { search: key },
+      });
     },
-    clear() {
+    async clear() {
+      const token = this.$store.getters.token;
+      if (token) {
+        try {
+          await clearSearchHistory();
+        } catch (err) {
+          console.error("清空搜索历史失败:", err);
+        }
+      }
       this.history = [];
       setHistoryList([]);
     },

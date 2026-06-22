@@ -23,9 +23,9 @@
     <van-grid column-num="5" icon-size="40">
       <van-grid-item
         v-for="item in navList"
-        :key="item.imgUrl"
+        :key="item.category_id || item.imgUrl"
         :icon="item.imgUrl"
-        text="新品首发"
+        :text="item.name || '新品首发'"
         @click="$router.push('/category')"
       />
     </van-grid>

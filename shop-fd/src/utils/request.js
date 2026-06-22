@@ -2,63 +2,151 @@ import store from "@/store";
 import axios from "axios";
 import { Toast } from "vant";
 
-// 创建 axios 实例，将来对创建出来的实例，进行自定义配置
-// 好处：不会污染原始的 axios 实例
+// ========== SWR 缓存层 ==========
+const cacheMap = new Map();
+const CACHE_TTL = 30 * 1000;
+
+function getCacheKey(config) {
+  return `${config.url}?${JSON.stringify(config.params || {})}${JSON.stringify(config.data || {})}`;
+}
+
+function getCache(key) {
+  const entry = cacheMap.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL) {
+    cacheMap.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCache(key, data) {
+  cacheMap.set(key, { data, timestamp: Date.now() });
+}
+
+// ========== 请求去重 ==========
+const pendingMap = new Map();
+
+function getPendingKey(config) {
+  return `${config.method}:${config.url}:${JSON.stringify(config.params || {})}${JSON.stringify(config.data || {})}`;
+}
+
+// ========== 弱网重试 ==========
+const MAX_RETRIES = 2;
+const RETRY_DELAY = 1000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ========== 创建 axios 实例 ==========
 const instance = axios.create({
-  baseURL: "http://smart-shop.itheima.net/index.php?s=/api",
+  baseURL: "http://localhost:3000/api",
   timeout: 5000,
 });
 
-// 自定义配置 - 请求/响应 拦截器
-// 添加请求拦截器
+// ========== 请求拦截器 ==========
 instance.interceptors.request.use(
   function (config) {
-    // 开启loading，禁止背景点击 (节流处理，防止多次无效触发)
     Toast.loading({
       message: "加载中...",
-      forbidClick: true, // 禁止背景点击
-      loadingType: "spinner", // 配置loading图标
-      duration: 0, // 不会自动消失
+      forbidClick: true,
+      loadingType: "spinner",
+      duration: 0,
     });
 
-    // 只要有token，就在请求时携带，便于请求需要授权的接口
     const token = store.getters.token;
     if (token) {
       config.headers["Access-Token"] = token;
       config.headers.platform = "H5";
     }
+
+    // SWR：GET 请求标记缓存 key
+    if (config.method === "get") {
+      config._swrCacheKey = getCacheKey(config);
+    }
+
+    // 请求去重
+    if (config.method === "get") {
+      const pendingKey = getPendingKey(config);
+      if (pendingMap.has(pendingKey)) {
+        config._reusedRequest = pendingMap.get(pendingKey);
+      } else {
+        const source = axios.CancelToken.source();
+        config.cancelToken = source.token;
+        pendingMap.set(pendingKey, source);
+      }
+    }
+
+    config._retryCount = config._retryCount || 0;
     return config;
   },
   function (error) {
-    // 对请求错误做些什么
     return Promise.reject(error);
   },
 );
 
-// 添加响应拦截器
+// ========== 响应拦截器 ==========
 instance.interceptors.response.use(
   function (response) {
-    // 2xx 范围内的状态码都会触发该函数。
-    // 对响应数据做点什么 (默认axios会多包装一层data，需要响应拦截器中处理一下)
+    const pendingKey = getPendingKey(response.config);
+    pendingMap.delete(pendingKey);
+
     const res = response.data;
     if (res.status !== 200) {
-      // 给错误提示, Toast 默认是单例模式，后面的 Toast调用了，会将前一个 Toast 效果覆盖
-      // 同时只能存在一个 Toast
       Toast(res.message);
-      // 抛出一个错误的promise
       return Promise.reject(res.message);
     } else {
-      // 正确情况，直接走业务核心逻辑，清除loading效果，这个使用就不要使用全局的toast了
       Toast.clear();
     }
+
+    // SWR：更新缓存
+    if (response.config._swrCacheKey) {
+      setCache(response.config._swrCacheKey, res);
+    }
+
     return res;
   },
-  function (error) {
-    // 超出 2xx 范围的状态码都会触发该函数。
-    // 对响应错误做点什么
+  async function (error) {
+    if (error.config) {
+      const pendingKey = getPendingKey(error.config);
+      pendingMap.delete(pendingKey);
+    }
+
+    // 弱网重试
+    const config = error.config;
+    if (
+      config &&
+      (error.code === "ECONNABORTED" || error.message.includes("timeout")) &&
+      config._retryCount < MAX_RETRIES
+    ) {
+      config._retryCount += 1;
+      await sleep(RETRY_DELAY * config._retryCount);
+      return instance(config);
+    }
+
     return Promise.reject(error);
   },
 );
 
-// 导出配置好的实例
-export default instance;
+// ========== 包装导出（支持 SWR 快速返回缓存）==========
+const wrappedInstance = async (config) => {
+  if (config.method === "get" || (!config.method && config.url)) {
+    const cacheKey = getCacheKey(config);
+    const cached = getCache(cacheKey);
+    if (cached) {
+      instance(config).catch(() => {}); // 后台静默刷新
+      return cached;
+    }
+  }
+  return instance(config);
+};
+
+wrappedInstance.get = instance.get.bind(instance);
+wrappedInstance.post = instance.post.bind(instance);
+wrappedInstance.put = instance.put.bind(instance);
+wrappedInstance.delete = instance.delete.bind(instance);
+wrappedInstance.interceptors = instance.interceptors;
+wrappedInstance.defaults = instance.defaults;
+
+export default wrappedInstance;

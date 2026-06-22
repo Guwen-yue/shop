@@ -22,8 +22,8 @@
         </ul>
       </div>
       <div class="right">
-        <div @click="$router.push(`/searchlist?categoryId=${item.category_id}`)" v-for="item in list[activeIndex]?.children" :key="item.category_id" class="cate-goods">
-          <img :src="item.image?.external_url" alt="">
+        <div @click="$router.push(`/searchlist?categoryId=${item.category_id}`)" v-for="item in activeChildren" :key="item.category_id" class="cate-goods">
+          <img :src="getCategoryImage(item)" alt="">
           <p>{{ item.name }}</p>
         </div>
       </div>
@@ -44,10 +44,21 @@ export default {
       activeIndex: 0
     }
   },
+  computed: {
+    activeChildren () {
+      const current = this.list[this.activeIndex]
+      return current && Array.isArray(current.children) ? current.children : []
+    }
+  },
   methods: {
     async getCategoryList () {
       const { data: { list } } = await getCategoryData()
       this.list = list
+    },
+    getCategoryImage (item) {
+      return item && item.image && item.image.external_url
+        ? item.image.external_url
+        : '/img/product.jpg'
     }
   }
 }
